@@ -1,13 +1,12 @@
 import io
 import warnings
-from datetime import date, timedelta
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import telebot
 
 import graph
-from main import rub, make_forecast, forecast_text
+import logic
 
 plt.switch_backend("Agg")
 warnings.filterwarnings("ignore", "FigureCanvasAgg is non-interactive")
@@ -34,7 +33,7 @@ def ask(message, question, next_step):
 
 def read_number(message, same_step):
     try:
-        return float(message.text.replace(" ", "").replace(",", "."))
+        return logic.parse_number(message.text)
     except (ValueError, AttributeError):
         ask(message, "Нужно число, например 1500", same_step)
         return None
@@ -79,10 +78,9 @@ def income_day(message):
     number = read_number(message, income_day)
     if number is None:
         return
-    income = drafts[message.chat.id]
-    income["day"] = int(number)
-    users[message.chat.id]["incomes"].append(income)
-    say(message, "Добавил доход: " + income["name"])
+    draft = drafts[message.chat.id]
+    logic.add_income(users[message.chat.id], draft["name"], draft["amount"], int(number))
+    say(message, "Добавил доход: " + draft["name"])
 
 
 def purchase_name(message):
@@ -99,38 +97,37 @@ def purchase_price(message):
 
 
 def purchase_day(message):
-    after = read_number(message, purchase_day)
-    if after is None:
+    number = read_number(message, purchase_day)
+    if number is None:
         return
+    after = int(number)
     data = users[message.chat.id]
-    purchase = drafts[message.chat.id]
+    draft = drafts[message.chat.id]
+    logic.add_purchase(data, draft["name"], draft["price"], after)
     if after == 0:
-        data["money"] = data["money"] - purchase["price"]
-        say(message, "Вычел из денег. Осталось " + rub(data["money"]))
+        say(message, "Вычел из денег. Осталось " + logic.rub(data["money"]))
     else:
-        purchase["date"] = str(date.today() + timedelta(days=int(after)))
-        data["purchases"].append(purchase)
-        say(message, "Запланировал на " + purchase["date"])
+        say(message, "Запланировал на " + data["purchases"][-1]["date"])
 
 
 def show_list(message):
     data = users[message.chat.id]
-    text = f"Деньги: {rub(data['money'])}\nТратишь в день: {rub(data['per_day'])}"
+    text = f"Деньги: {logic.rub(data['money'])}\nТратишь в день: {logic.rub(data['per_day'])}"
     for income in data["incomes"]:
-        text = text + f"\n+ {income['name']} {rub(income['amount'])}, каждое {income['day']} число"
+        text = text + f"\n+ {income['name']} {logic.rub(income['amount'])}, каждое {income['day']} число"
     for purchase in data["purchases"]:
-        text = text + f"\n− {purchase['name']} {rub(purchase['price'])}, {purchase['date']}"
+        text = text + f"\n− {purchase['name']} {logic.rub(purchase['price'])}, {purchase['date']}"
     say(message, text)
 
 
 def show_forecast(message):
-    days, balances, broke_day = make_forecast(users[message.chat.id])
+    days, balances, broke_day = logic.make_forecast(users[message.chat.id])
     graph.draw(days, balances, broke_day)
     picture = io.BytesIO()
     plt.savefig(picture, format="png")
     plt.close("all")
     picture.seek(0)
-    text = forecast_text(balances, broke_day)
+    text = logic.forecast_text(balances, broke_day)
     bot.send_photo(message.chat.id, picture, caption=text, reply_markup=menu)
 
 
